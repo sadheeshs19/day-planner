@@ -131,6 +131,7 @@ class FocusService : Service() {
     private lateinit var fp: WindowManager.LayoutParams
     private lateinit var tvCount: TextView
     private lateinit var clockView: SegClockView
+    private lateinit var dawn: DawnView
     private lateinit var pillClock: SegClockView
     private lateinit var tvDays: TextView
     private lateinit var tvDaysTo: TextView
@@ -231,19 +232,21 @@ class FocusService : Service() {
 
     private fun buildFull() {
         full = FrameLayout(this).apply { setBackgroundColor(Palette.BG) }
-        full.addView(DawnView(this), FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        dawn = DawnView(this)
+        full.addView(dawn, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
 
         // the task, on the left: alarm-clock time with its reflection, then what to do now
         val col = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.START
         }
-        clockView = SegClockView(this, 150f, true)
+        clockView = SegClockView(this, 120f, true)
         col.addView(clockView, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
             leftMargin = -dp(24f); bottomMargin = -dp(16f)
         })
 
-        tvLabel = text(13f, Dawn.AMBER, bold = true).apply { letterSpacing = 0.12f; isAllCaps = true }
+        tvLabel = text(13f, Dawn.AMBER, bold = true).apply { setPadding(0, dp(6f), 0, 0) }
+        tvLabel.apply { letterSpacing = 0.12f; isAllCaps = true }
         col.addView(tvLabel)
         tvTitle = text(40f, Dawn.INK, bold = true).apply { setPadding(0, dp(4f), 0, dp(8f)); setLineSpacing(0f, 1.05f) }
         col.addView(tvTitle)
@@ -293,19 +296,28 @@ class FocusService : Service() {
         gridBox.addView(tvDaysTo)
 
         val wide = resources.configuration.screenWidthDp >= 800
+        // the clock's digits sit on the sunrise line in the middle of the screen
+        val topPad = (screenH / 2 - clockView.digitsBottom.toInt()).coerceAtLeast(dp(72f))
         val body = LinearLayout(this).apply {
             orientation = if (wide) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(64f), dp(84f), dp(64f), dp(48f))
+            gravity = Gravity.TOP
+            setPadding(dp(64f), topPad, dp(64f), dp(40f))
         }
         body.addView(col, if (wide) LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
             else LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         body.addView(gridBox, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-            if (wide) leftMargin = dp(48f) else topMargin = dp(40f)
+            if (wide) { leftMargin = dp(48f); topMargin = clockView.digitsBottom.toInt() + dp(30f) } else topMargin = dp(40f)
         })
         val outer = ScrollView(this).apply { isFillViewport = true; isVerticalScrollBarEnabled = false }
         outer.addView(body, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         full.addView(outer, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        // keep the line just under the digits wherever the layout puts them
+        val a = IntArray(2); val b = IntArray(2)
+        outer.viewTreeObserver.addOnGlobalLayoutListener {
+            if (!clockView.isAttachedToWindow) return@addOnGlobalLayoutListener
+            clockView.getLocationInWindow(a); dawn.getLocationInWindow(b)
+            dawn.lineY = (a[1] - b[1]) + clockView.digitsBottom + dp(4f)
+        }
 
         // top corners, over everything
         tvCount = text(15f, Dawn.MUTED).apply { setPadding(dp(64f), dp(36f), 0, 0) }

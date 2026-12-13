@@ -2,8 +2,9 @@ package com.vish.dayplanner
 
 import android.content.Context
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
-import android.graphics.Rect
+import android.graphics.Color
+import android.graphics.Matrix
+import android.graphics.RadialGradient
 import android.graphics.BlurMaskFilter
 import android.graphics.Canvas
 import android.graphics.LinearGradient
@@ -20,22 +21,24 @@ object Dawn {
     const val INK = 0xFFF4EEE6.toInt()
     const val MUTED = 0xFFC4BAC8.toInt()
     const val AMBER = 0xFFFFB05C.toInt()
-    const val SQUARE_AHEAD = 0xFF463E64.toInt()
+    const val SQUARE_AHEAD = 0xFF2E2C34.toInt()
     const val TRACK = 0x2EFFFFFF
-    const val PANEL = 0x780A0A18
+    const val PANEL = 0xFF0B0B0E.toInt()
     const val PANEL_LINE = 0x1CFFFFFF
     const val BUTTON = 0xFFF4EEE6.toInt()
     const val BUTTON_TEXT = 0xFF1A1628.toInt()
 }
 
 /**
- * The 5 a.m. picture (dawn sky over hills and a still lake), scaled to fill the view.
- * With strip = true it shows a band across the horizon, for the small pill.
+ * Black, with the sunrise as one thin glowing line across the screen: brightest in the
+ * middle, fading out toward both edges, with a faint warm haze just above it.
+ * The full screen sets lineY so the clock sits on the line; the small pill keeps it near its bottom.
  */
 class DawnView(c: Context, private val strip: Boolean = false) : View(c) {
-    private val paint = Paint(Paint.FILTER_BITMAP_FLAG)
-    private val src = Rect()
-    private val dst = Rect()
+    var lineY = -1f
+        set(v) { if (field != v) { field = v; cache?.recycle(); cache = null; invalidate() } }
+    private var cache: Bitmap? = null
+    private val d = c.resources.displayMetrics.density
 
     // takes only the size it is given, so a small pill doesn't grow to fit the scene
     override fun onMeasure(wSpec: Int, hSpec: Int) {
@@ -43,32 +46,44 @@ class DawnView(c: Context, private val strip: Boolean = false) : View(c) {
         setMeasuredDimension(size(wSpec), size(hSpec))
     }
 
+    override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) { cache?.recycle(); cache = null }
+
     override fun onDraw(canvas: Canvas) {
         if (width <= 0 || height <= 0) return
-        val b = picture(context) ?: run { canvas.drawColor(0xFF1A1B40.toInt()); return }
-        val iw = b.width.toFloat(); val ih = b.height.toFloat()
-        if (strip) {
-            val ch = iw * height / width
-            val top = (ih * 0.80f - ch * 0.6f).coerceIn(0f, ih - ch)
-            src.set(0, top.toInt(), b.width, (top + ch).toInt())
-        } else {
-            val r = maxOf(width / iw, height / ih)
-            val cw = width / r; val ch = height / r
-            src.set(((iw - cw) / 2).toInt(), ((ih - ch) / 2).toInt(), ((iw + cw) / 2).toInt(), ((ih + ch) / 2).toInt())
-        }
-        dst.set(0, 0, width, height)
-        canvas.drawBitmap(b, src, dst, paint)
+        val b = cache ?: render(width, height).also { cache = it }
+        canvas.drawBitmap(b, 0f, 0f, null)
     }
 
-    companion object {
-        private var cached: Bitmap? = null
-        fun picture(c: Context): Bitmap? {
-            cached?.let { return it }
-            return try {
-                val o = BitmapFactory.Options().apply { inScaled = false; inPreferredConfig = Bitmap.Config.ARGB_8888 }
-                BitmapFactory.decodeResource(c.resources, R.drawable.dawn, o).also { cached = it }
-            } catch (e: Throwable) { null }
+    private fun render(w: Int, h: Int): Bitmap {
+        val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+        c.drawColor(Color.BLACK)
+        val y = when {
+            strip -> h - 11 * d
+            lineY >= 0f -> lineY
+            else -> h / 2f
         }
+        val cx = w / 2f
+        val p = Paint(Paint.ANTI_ALIAS_FLAG)
+
+        // warm haze, mostly above the line
+        val halo = RadialGradient(cx, y, w * 0.32f,
+            intArrayOf(0x55FF7A3C, 0x22FF6A30, 0x00FF6A30), floatArrayOf(0f, 0.45f, 1f), Shader.TileMode.CLAMP)
+        val m = Matrix(); m.setScale(1f, if (strip) 0.18f else 0.30f, cx, y); halo.setLocalMatrix(m)
+        p.shader = halo
+        c.drawRect(0f, 0f, w.toFloat(), y + 3 * d, p)
+
+        // the line: a soft glow, then a thin bright core, both fading toward the edges
+        fun across(a: Int, r: Int, g: Int, bl: Int) = LinearGradient(0f, 0f, w.toFloat(), 0f,
+            intArrayOf(Color.argb(0, r, g, bl), Color.argb(a / 2, r, g, bl), Color.argb(a, r, g, bl), Color.argb(a / 2, r, g, bl), Color.argb(0, r, g, bl)),
+            floatArrayOf(0.02f, 0.25f, 0.5f, 0.75f, 0.98f), Shader.TileMode.CLAMP)
+        p.shader = across(150, 255, 150, 90)
+        p.maskFilter = BlurMaskFilter(6 * d, BlurMaskFilter.Blur.NORMAL)
+        c.drawRect(0f, y - 3 * d, w.toFloat(), y + 3 * d, p)
+        p.maskFilter = null
+        p.shader = across(255, 255, 220, 180)
+        c.drawRect(0f, y - 0.75f * d, w.toFloat(), y + 0.75f * d, p)
+        return bmp
     }
 }
 
@@ -84,6 +99,8 @@ class SegClockView(c: Context, private val digitHeightDp: Float, private val ref
     private val d = c.resources.displayMetrics.density
     private val H get() = digitHeightDp * d
     private val pad get() = H * 0.16f
+    /** Distance from the top of this view to the bottom of the digits. */
+    val digitsBottom get() = pad + H
 
     fun setTime(t: String, ap: String) {
         if (t == text && ap == ampm) return
@@ -103,7 +120,7 @@ class SegClockView(c: Context, private val digitHeightDp: Float, private val ref
 
     override fun onMeasure(wSpec: Int, hSpec: Int) {
         val w = contentWidth() + pad * 2
-        val h = H * (if (reflect) 1.75f else 1f) + pad * 2
+        val h = H * (if (reflect) 1.55f else 1f) + pad * 2
         setMeasuredDimension(w.toInt().coerceAtLeast(1), h.toInt())
     }
 
