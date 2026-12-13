@@ -341,14 +341,13 @@ class FocusService : Service() {
     @SuppressLint("ClickableViewAccessibility")
     private fun buildPill() {
         pill = FrameLayout(this).apply {
-            background = GradientDrawable().apply { setColor(0xFF1A1B40.toInt()); cornerRadius = 26 * density }
+            background = DawnDrawable(density, 26 * density)
             outlineProvider = object : ViewOutlineProvider() {
                 override fun getOutline(v: View, o: Outline) { o.setRoundRect(0, 0, v.width, v.height, 26 * density) }
             }
             clipToOutline = true
             elevation = 8 * density
         }
-        pill.addView(DawnView(this, strip = true), FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL

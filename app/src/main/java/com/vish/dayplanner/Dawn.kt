@@ -2,6 +2,8 @@ package com.vish.dayplanner
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.PixelFormat
+import android.graphics.Rect
 import android.graphics.Color
 import android.graphics.Matrix
 import android.graphics.RadialGradient
@@ -54,15 +56,15 @@ class DawnView(c: Context, private val strip: Boolean = false) : View(c) {
         canvas.drawBitmap(b, 0f, 0f, null)
     }
 
-    private fun render(w: Int, h: Int): Bitmap {
+    private fun render(w: Int, h: Int): Bitmap =
+        paintDawn(w, h, if (strip) h - 11 * d else if (lineY >= 0f) lineY else h / 2f, strip, d)
+}
+
+/** Black with the sunrise line, drawn into a new bitmap. Shared by the full screen and the pill. */
+fun paintDawn(w: Int, h: Int, y: Float, strip: Boolean, d: Float): Bitmap {
         val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         val c = Canvas(bmp)
         c.drawColor(Color.BLACK)
-        val y = when {
-            strip -> h - 11 * d
-            lineY >= 0f -> lineY
-            else -> h / 2f
-        }
         val cx = w / 2f
         val p = Paint(Paint.ANTI_ALIAS_FLAG)
 
@@ -84,7 +86,35 @@ class DawnView(c: Context, private val strip: Boolean = false) : View(c) {
         p.shader = across(255, 255, 220, 180)
         c.drawRect(0f, y - 0.75f * d, w.toFloat(), y + 0.75f * d, p)
         return bmp
+}
+
+/**
+ * The pill's background: the same black and sunrise line, with rounded corners.
+ * A drawable always gets the pill's real size, so it can't end up blank.
+ */
+class DawnDrawable(private val d: Float, private val radius: Float) : android.graphics.drawable.Drawable() {
+    private var cache: Bitmap? = null
+    private val clip = Path()
+    private val rect = android.graphics.RectF()
+
+    override fun onBoundsChange(bounds: Rect) {
+        cache?.recycle(); cache = null
+        rect.set(bounds); clip.reset(); clip.addRoundRect(rect, radius, radius, Path.Direction.CW)
     }
+
+    override fun draw(canvas: Canvas) {
+        val bw = bounds.width(); val bh = bounds.height()
+        if (bw <= 0 || bh <= 0) return
+        val b = cache ?: paintDawn(bw, bh, bh - 11 * d, true, d).also { cache = it }
+        canvas.save(); canvas.clipPath(clip)
+        canvas.drawBitmap(b, bounds.left.toFloat(), bounds.top.toFloat(), null)
+        canvas.restore()
+    }
+
+    override fun setAlpha(alpha: Int) {}
+    override fun setColorFilter(cf: android.graphics.ColorFilter?) {}
+    @Deprecated("Deprecated in Java")
+    override fun getOpacity() = PixelFormat.TRANSLUCENT
 }
 
 /**
