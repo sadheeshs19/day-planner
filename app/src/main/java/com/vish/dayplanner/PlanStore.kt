@@ -14,7 +14,8 @@ object PlanStore {
         val isBreak: Boolean,
         var title: String,
         var details: String,
-        var mins: Int
+        var mins: Int,
+        var routine: String? = null   // set when this repeats every day: the routine's id
     )
 
     class Progress(
@@ -48,24 +49,88 @@ object PlanStore {
 
     // ---------- items ----------
 
-    fun items(c: Context, d: LocalDate): MutableList<Item> {
+    private fun parseItems(json: String?): MutableList<Item> {
         val out = mutableListOf<Item>()
         try {
-            val a = JSONArray(prefs(c).getString("items_$d", "[]"))
+            val a = JSONArray(json ?: "[]")
             for (i in 0 until a.length()) {
                 val o = a.getJSONObject(i)
-                out.add(Item(o.getString("id"), o.optBoolean("b"), o.optString("title"), o.optString("details"), o.optInt("mins")))
+                out.add(Item(o.getString("id"), o.optBoolean("b"), o.optString("title"), o.optString("details"), o.optInt("mins"),
+                    o.optString("r").ifEmpty { null }))
             }
         } catch (e: Exception) { }
         return out
     }
 
-    fun saveItems(c: Context, d: LocalDate, list: List<Item>) {
+    private fun itemsJson(list: List<Item>): String {
         val a = JSONArray()
         for (it in list) a.put(JSONObject().apply {
             put("id", it.id); put("b", it.isBreak); put("title", it.title); put("details", it.details); put("mins", it.mins)
+            if (it.routine != null) put("r", it.routine)
         })
-        prefs(c).edit().putString("items_$d", a.toString()).apply()
+        return a.toString()
+    }
+
+    /**
+     * The plan for a day. A day that has never been planned (today or later) starts
+     * with the daily routine, so routine tasks show up without retyping.
+     */
+    fun items(c: Context, d: LocalDate): MutableList<Item> {
+        val saved = prefs(c).getString("items_$d", null)
+        if (saved != null) return parseItems(saved)
+        if (d.isBefore(today())) return mutableListOf()
+        val r = routines(c)
+        if (r.isEmpty()) return mutableListOf()
+        val list = r.map { Item(newId(), it.isBreak, it.title, it.details, it.mins, it.id) }.toMutableList()
+        saveItems(c, d, list)
+        return list
+    }
+
+    fun saveItems(c: Context, d: LocalDate, list: List<Item>) {
+        prefs(c).edit().putString("items_$d", itemsJson(list)).apply()
+    }
+
+    // ---------- daily routine ----------
+
+    /** The tasks and breaks that repeat every day, in order. Each one's id is its routine id. */
+    fun routines(c: Context): MutableList<Item> = parseItems(prefs(c).getString("routine", "[]"))
+
+    private fun saveRoutines(c: Context, list: List<Item>) {
+        prefs(c).edit().putString("routine", itemsJson(list)).apply()
+    }
+
+    /**
+     * Turns "Repeat every day" on or off for an item in [date]'s plan (the item is changed in place;
+     * the caller saves that day). On: the routine gets this task, and an already-planned later day gets it too.
+     * Off: the routine stops; days already planned keep their copy.
+     */
+    fun setRoutine(c: Context, date: LocalDate, item: Item, on: Boolean) {
+        val list = routines(c)
+        if (on) {
+            val rid = item.routine ?: item.id
+            item.routine = rid
+            val tpl = Item(rid, item.isBreak, item.title, item.details, item.mins)
+            val at = list.indexOfFirst { it.id == rid }
+            if (at >= 0) list[at] = tpl else list.add(tpl)
+            saveRoutines(c, list)
+            var d = date.plusDays(1)
+            while (!d.isAfter(tomorrow())) {
+                val saved = prefs(c).getString("items_$d", null)
+                if (saved != null) {
+                    val day = parseItems(saved)
+                    if (day.none { it.routine == rid }) {
+                        day.add(Item(newId(), item.isBreak, item.title, item.details, item.mins, rid))
+                        saveItems(c, d, day)
+                    }
+                }
+                d = d.plusDays(1)
+            }
+        } else {
+            val rid = item.routine ?: return
+            list.removeAll { it.id == rid }
+            saveRoutines(c, list)
+            item.routine = null
+        }
     }
 
     fun isSample(c: Context, d: LocalDate) = prefs(c).getBoolean("sample_$d", false)
@@ -131,7 +196,7 @@ object PlanStore {
     }
 
     fun clearDay(c: Context, d: LocalDate) {
-        prefs(c).edit().remove("items_$d").remove("prog_$d").remove("undo_$d").remove("sample_$d").apply()
+        prefs(c).edit().putString("items_$d", "[]").remove("prog_$d").remove("undo_$d").remove("sample_$d").apply()
     }
 
     fun markChimed(c: Context) {

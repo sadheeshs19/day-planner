@@ -18,6 +18,7 @@ import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
+import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
@@ -228,7 +229,7 @@ class MainActivity : Activity() {
         if (showTomorrow && items.isEmpty() && PlanStore.items(this, PlanStore.today()).isNotEmpty()) {
             val copy = small("Copy today's plan")
             copy.setOnClickListener {
-                val copied = PlanStore.items(this, PlanStore.today()).map { x -> PlanStore.Item(PlanStore.newId(), x.isBreak, x.title, x.details, x.mins) }
+                val copied = PlanStore.items(this, PlanStore.today()).map { x -> PlanStore.Item(PlanStore.newId(), x.isBreak, x.title, x.details, x.mins, x.routine) }
                 PlanStore.saveItems(this, date, copied); render()
             }
             extra.addView(copy)
@@ -266,6 +267,9 @@ class MainActivity : Activity() {
             text = it.details; maxLines = 2; ellipsize = TextUtils.TruncateAt.END
         })
         box.addView(words, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        if (it.routine != null) box.addView(tv(12f, Palette.SAGE).apply {
+            text = "Every day"; setPadding(dp(10), dp(3), dp(10), dp(3)); background = bg(Palette.BG, Palette.SAGE_DIM, 10)
+        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { leftMargin = dp(8) })
         if (done) box.addView(tv(13f, Palette.SAGE).apply { text = if (current) "Now" else "Done"; setPadding(dp(8), 0, dp(8), 0) })
         if (it.mins > 0) box.addView(tv(14f, Palette.MUTED).apply { text = PlanStore.mins(it.mins); setPadding(dp(8), 0, dp(4), 0) })
 
@@ -304,22 +308,35 @@ class MainActivity : Activity() {
         views.forEach { v -> addView(v, gap(8)) }
     }
 
+    private fun repeatBox(item: PlanStore.Item?) = CheckBox(this).apply {
+        text = "Repeat every day"
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
+        isChecked = item?.routine != null
+    }
+
+    /** Saves the day, then keeps the daily routine in step with the Repeat every day box. */
+    private fun saveWithRoutine(date: LocalDate, items: MutableList<PlanStore.Item>, it: PlanStore.Item, repeat: Boolean) {
+        if (repeat || it.routine != null) PlanStore.setRoutine(this, date, it, repeat)
+        saveAndRender(date, items)
+    }
+
     private fun editTask(date: LocalDate, item: PlanStore.Item?) {
         val title = field("What to do", item?.title ?: "")
         val details = field("Details (optional)", item?.details ?: "", multi = true)
         val mins = field("Minutes (optional)", if ((item?.mins ?: 0) > 0) item!!.mins.toString() else "", number = true)
+        val repeat = repeatBox(item)
         val b = AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
             .setTitle(if (item == null) "Add task" else "Edit task")
-            .setView(form(title, details, mins))
+            .setView(form(title, details, mins, repeat))
             .setPositiveButton("Save") { _, _ ->
                 val t = title.text.toString().trim()
                 if (t.isEmpty()) { Toast.makeText(this, "Give the task a name", Toast.LENGTH_SHORT).show(); return@setPositiveButton }
                 val m = mins.text.toString().toIntOrNull()?.coerceIn(0, 24 * 60) ?: 0
                 val items = PlanStore.items(this, date)
-                val existing = items.firstOrNull { x -> x.id == item?.id }
-                if (existing != null) { existing.title = t; existing.details = details.text.toString().trim(); existing.mins = m }
-                else items.add(PlanStore.Item(PlanStore.newId(), false, t, details.text.toString().trim(), m))
-                saveAndRender(date, items)
+                var x = items.firstOrNull { x -> x.id == item?.id }
+                if (x != null) { x.title = t; x.details = details.text.toString().trim(); x.mins = m }
+                else { x = PlanStore.Item(PlanStore.newId(), false, t, details.text.toString().trim(), m); items.add(x) }
+                saveWithRoutine(date, items, x, repeat.isChecked)
             }
             .setNegativeButton("Cancel", null)
         if (item != null) b.setNeutralButton("Delete") { _, _ -> delete(date, item) }
@@ -328,17 +345,18 @@ class MainActivity : Activity() {
 
     private fun editBreak(date: LocalDate, item: PlanStore.Item?) {
         val mins = field("Minutes", (item?.mins ?: 10).toString(), number = true)
+        val repeat = repeatBox(item)
         val b = AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
             .setTitle(if (item == null) "Add break" else "Edit break")
             .setMessage("The break timer runs after the task before it.")
-            .setView(form(mins))
+            .setView(form(mins, repeat))
             .setPositiveButton("Save") { _, _ ->
                 val m = mins.text.toString().toIntOrNull()?.coerceIn(1, 24 * 60) ?: 10
                 val items = PlanStore.items(this, date)
-                val existing = items.firstOrNull { x -> x.id == item?.id }
-                if (existing != null) existing.mins = m
-                else items.add(PlanStore.Item(PlanStore.newId(), true, "", "", m))
-                saveAndRender(date, items)
+                var x = items.firstOrNull { x -> x.id == item?.id }
+                if (x != null) x.mins = m
+                else { x = PlanStore.Item(PlanStore.newId(), true, "", "", m); items.add(x) }
+                saveWithRoutine(date, items, x, repeat.isChecked)
             }
             .setNegativeButton("Cancel", null)
         if (item != null) b.setNeutralButton("Delete") { _, _ -> delete(date, item) }
@@ -349,6 +367,8 @@ class MainActivity : Activity() {
         val items = PlanStore.items(this, date)
         items.removeAll { x -> x.id == item.id }
         saveAndRender(date, items)
+        if (item.routine != null) Toast.makeText(this,
+            "Removed from this day only. To stop it every day, edit it and untick Repeat every day.", Toast.LENGTH_LONG).show()
     }
 
     private fun pickDate() {
