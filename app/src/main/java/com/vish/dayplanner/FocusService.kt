@@ -336,7 +336,7 @@ class FocusService : Service() {
             clipToOutline = true
             elevation = 8 * density
         }
-        pill.addView(DawnView(this, 0.98f), FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        pill.addView(DawnView(this, strip = true), FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL

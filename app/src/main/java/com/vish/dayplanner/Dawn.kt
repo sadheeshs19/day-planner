@@ -2,21 +2,18 @@ package com.vish.dayplanner
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Rect
 import android.graphics.BlurMaskFilter
 import android.graphics.Canvas
-import android.graphics.Color
 import android.graphics.LinearGradient
-import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.PorterDuff
 import android.graphics.PorterDuffXfermode
-import android.graphics.RadialGradient
 import android.graphics.Shader
 import android.graphics.Typeface
 import android.view.View
-import kotlin.math.sin
-import kotlin.random.Random
 
 /** Colours for the 5 a.m. look. */
 object Dawn {
@@ -31,9 +28,14 @@ object Dawn {
     const val BUTTON_TEXT = 0xFF1A1628.toInt()
 }
 
-/** A still early-morning scene: night sky fading to a peach glow behind low hills, a few stars. */
-class DawnView(c: Context, private val horizon: Float = 0.88f) : View(c) {
-    private var cache: Bitmap? = null
+/**
+ * The 5 a.m. picture (dawn sky over hills and a still lake), scaled to fill the view.
+ * With strip = true it shows a band across the horizon, for the small pill.
+ */
+class DawnView(c: Context, private val strip: Boolean = false) : View(c) {
+    private val paint = Paint(Paint.FILTER_BITMAP_FLAG)
+    private val src = Rect()
+    private val dst = Rect()
 
     // takes only the size it is given, so a small pill doesn't grow to fit the scene
     override fun onMeasure(wSpec: Int, hSpec: Int) {
@@ -41,63 +43,32 @@ class DawnView(c: Context, private val horizon: Float = 0.88f) : View(c) {
         setMeasuredDimension(size(wSpec), size(hSpec))
     }
 
-    override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) {
-        cache?.recycle(); cache = null
-    }
-
     override fun onDraw(canvas: Canvas) {
         if (width <= 0 || height <= 0) return
-        val b = cache ?: render(width, height).also { cache = it }
-        canvas.drawBitmap(b, 0f, 0f, null)
+        val b = picture(context) ?: run { canvas.drawColor(0xFF1A1B40.toInt()); return }
+        val iw = b.width.toFloat(); val ih = b.height.toFloat()
+        if (strip) {
+            val ch = iw * height / width
+            val top = (ih * 0.80f - ch * 0.6f).coerceIn(0f, ih - ch)
+            src.set(0, top.toInt(), b.width, (top + ch).toInt())
+        } else {
+            val r = maxOf(width / iw, height / ih)
+            val cw = width / r; val ch = height / r
+            src.set(((iw - cw) / 2).toInt(), ((ih - ch) / 2).toInt(), ((iw + cw) / 2).toInt(), ((ih + ch) / 2).toInt())
+        }
+        dst.set(0, 0, width, height)
+        canvas.drawBitmap(b, src, dst, paint)
     }
 
-    private fun render(w: Int, h: Int): Bitmap {
-        val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
-        val c = Canvas(bmp)
-        val p = Paint(Paint.ANTI_ALIAS_FLAG)
-        val hy = h * horizon
-        p.shader = LinearGradient(0f, 0f, 0f, hy,
-            intArrayOf(0xFF090C20.toInt(), 0xFF1A1B40.toInt(), 0xFF4A3462.toInt(), 0xFFA66070.toInt(), 0xFFEC966C.toInt()),
-            floatArrayOf(0f, 0.35f, 0.62f, 0.80f, 0.97f), Shader.TileMode.CLAMP)
-        c.drawRect(0f, 0f, w.toFloat(), h.toFloat(), p)
-
-        // warm glow where the sun will come up
-        val cx = w * 0.62f; val r = h * 0.5f
-        val glow = RadialGradient(cx, hy + h * 0.02f, r,
-            intArrayOf(0xA0FFC890.toInt(), 0x50FF9A70, 0x00FF9A70), floatArrayOf(0f, 0.45f, 1f), Shader.TileMode.CLAMP)
-        val m = Matrix(); m.setScale(1.7f, 1f, cx, hy); glow.setLocalMatrix(m)
-        p.shader = glow
-        c.drawRect(0f, 0f, w.toFloat(), h.toFloat(), p)
-        p.shader = null
-
-        // faint stars in the upper sky
-        val rnd = Random(4)
-        val dens = resources.displayMetrics.density
-        repeat((w * h / 14000).coerceIn(20, 120)) {
-            val x = rnd.nextFloat() * w; val y = rnd.nextFloat() * h * 0.45f
-            val a = ((0.3f + rnd.nextFloat() * 0.45f) * (1f - y / (h * 0.5f)) * 255).toInt().coerceIn(0, 255)
-            p.color = Color.argb(a, 235, 235, 250)
-            c.drawCircle(x, y, (0.5f + rnd.nextFloat() * 0.6f) * dens, p)
+    companion object {
+        private var cached: Bitmap? = null
+        fun picture(c: Context): Bitmap? {
+            cached?.let { return it }
+            return try {
+                val o = BitmapFactory.Options().apply { inScaled = false; inPreferredConfig = Bitmap.Config.ARGB_8888 }
+                BitmapFactory.decodeResource(c.resources, R.drawable.dawn, o).also { cached = it }
+            } catch (e: Throwable) { null }
         }
-
-        hills(c, p, w, h, hy - 6 * dens, 16 * dens, 0xFF2C1E3A.toInt(), 1)
-        hills(c, p, w, h, hy + 18 * dens, 12 * dens, 0xFF120E1E.toInt(), 7)
-        return bmp
-    }
-
-    private fun hills(c: Canvas, p: Paint, w: Int, h: Int, base: Float, amp: Float, color: Int, seed: Int) {
-        val rnd = Random(seed)
-        val ph = FloatArray(3) { rnd.nextFloat() * 6f }
-        val d = resources.displayMetrics.density
-        val path = Path(); path.moveTo(0f, h.toFloat())
-        var x = 0f
-        while (x <= w + 8) {
-            val xd = x / d
-            val y = base - amp * (0.55f * sin(xd / 170f + ph[0]) + 0.3f * sin(xd / 83f + ph[1]) + 0.15f * sin(xd / 37f + ph[2]))
-            path.lineTo(x, y); x += 8 * d
-        }
-        path.lineTo(w.toFloat(), h.toFloat()); path.close()
-        p.color = color; c.drawPath(path, p)
     }
 }
 
