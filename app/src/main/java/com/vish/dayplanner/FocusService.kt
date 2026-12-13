@@ -25,6 +25,9 @@ import android.os.VibrationEffect
 import android.os.Vibrator
 import android.text.TextUtils
 import android.text.format.DateFormat
+import android.graphics.Outline
+import android.view.ViewOutlineProvider
+import java.util.Calendar
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.MotionEvent
@@ -55,6 +58,7 @@ class DayGridView(c: Context, private val cellDp: Float, private val gapDp: Floa
     var passed = 0
     var todayFrac = 0f
     var cols = 10
+    var dim = Palette.SAGE_DIM
     private val p = Paint(Paint.ANTI_ALIAS_FLAG)
     private val d = c.resources.displayMetrics.density
     private val green = 0xFF7EBA6E.toInt()
@@ -75,12 +79,12 @@ class DayGridView(c: Context, private val cellDp: Float, private val gapDp: Floa
             when {
                 i < passed -> { p.style = Paint.Style.FILL; p.color = green; canvas.drawRoundRect(box, r, r, p) }
                 i == passed -> {
-                    p.style = Paint.Style.FILL; p.color = Palette.SAGE_DIM; canvas.drawRoundRect(box, r, r, p)
+                    p.style = Paint.Style.FILL; p.color = dim; canvas.drawRoundRect(box, r, r, p)
                     p.color = orange
                     canvas.save(); canvas.clipRect(x, y, x + cell * todayFrac, y + cell); canvas.drawRoundRect(box, r, r, p); canvas.restore()
                     p.style = Paint.Style.STROKE; p.strokeWidth = d; canvas.drawRoundRect(box, r, r, p)
                 }
-                else -> { p.style = Paint.Style.FILL; p.color = Palette.SAGE_DIM; canvas.drawRoundRect(box, r, r, p) }
+                else -> { p.style = Paint.Style.FILL; p.color = dim; canvas.drawRoundRect(box, r, r, p) }
             }
         }
     }
@@ -89,12 +93,14 @@ class DayGridView(c: Context, private val cellDp: Float, private val gapDp: Floa
 /** A thin progress line. */
 class BarView(c: Context) : View(c) {
     var frac = 0f
+    var track = Palette.SAGE_DIM
+    var fill = Palette.SAGE
     private val p = Paint(Paint.ANTI_ALIAS_FLAG)
     override fun onDraw(canvas: Canvas) {
         val r = height / 2f
-        p.color = Palette.SAGE_DIM
+        p.color = track
         canvas.drawRoundRect(RectF(0f, 0f, width.toFloat(), height.toFloat()), r, r, p)
-        p.color = Palette.SAGE
+        p.color = fill
         val w = width * frac.coerceIn(0f, 1f)
         if (w > 0f) canvas.drawRoundRect(RectF(0f, 0f, w.coerceAtLeast(height.toFloat()), height.toFloat()), r, r, p)
     }
@@ -124,10 +130,10 @@ class FocusService : Service() {
     private lateinit var full: FrameLayout
     private lateinit var fp: WindowManager.LayoutParams
     private lateinit var tvCount: TextView
-    private lateinit var tvClock: TextView
+    private lateinit var clockView: SegClockView
+    private lateinit var pillClock: SegClockView
     private lateinit var tvDays: TextView
     private lateinit var tvDaysTo: TextView
-    private lateinit var sideLine: View
     private lateinit var grid: DayGridView
     private lateinit var gridBox: LinearLayout
     private lateinit var pillGrid: DayGridView
@@ -143,7 +149,7 @@ class FocusService : Service() {
     private lateinit var btnUndo: TextView
 
     // small pill views
-    private lateinit var pill: LinearLayout
+    private lateinit var pill: FrameLayout
     private lateinit var pp: WindowManager.LayoutParams
     private lateinit var tvPillTitle: TextView
     private lateinit var tvPillSub: TextView
@@ -214,7 +220,7 @@ class FocusService : Service() {
         }
     }
 
-    private fun quiet(label: String) = text(15f, Palette.MUTED).apply {
+    private fun quiet(label: String) = text(15f, Dawn.MUTED).apply {
         text = label
         gravity = Gravity.CENTER
         minHeight = dp(48f)
@@ -225,52 +231,41 @@ class FocusService : Service() {
 
     private fun buildFull() {
         full = FrameLayout(this).apply { setBackgroundColor(Palette.BG) }
+        full.addView(DawnView(this), FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
 
-        // top corners
-        tvCount = text(15f, Palette.MUTED).apply { setPadding(dp(28f), dp(28f), 0, 0) }
-        full.addView(tvCount, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.START))
-        val smallBtn = quiet("Make small").apply { setPadding(dp(16f), dp(20f), dp(24f), dp(10f)) }
-        smallBtn.setOnClickListener { setBig(false) }
-        full.addView(smallBtn, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.END))
-
+        // the task, on the left: alarm-clock time with its reflection, then what to do now
         val col = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER_HORIZONTAL
-            setPadding(dp(32f), dp(72f), dp(32f), dp(32f))
+            gravity = Gravity.START
         }
-        tvClock = text(60f, Palette.INK).apply { gravity = Gravity.CENTER; typeface = Typeface.create("sans-serif-light", Typeface.NORMAL) }
-        col.addView(tvClock)
+        clockView = SegClockView(this, 150f, true)
+        col.addView(clockView, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+            leftMargin = -dp(24f); bottomMargin = -dp(16f)
+        })
 
-        // day squares on the side, rows running left to right
-        gridBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_VERTICAL }
-        grid = DayGridView(this, 22f, 6f)
-        gridBox.addView(grid)
-        tvDays = text(20f, Palette.SAGE, bold = true).apply { setPadding(0, dp(14f), 0, 0) }
-        gridBox.addView(tvDays)
-        tvDaysTo = text(15f, Palette.MUTED)
-        gridBox.addView(tvDaysTo)
-        col.addView(View(this).apply { setBackgroundColor(Palette.LINE) },
-            LinearLayout.LayoutParams(dp(48f), dp(1f)).apply { topMargin = dp(32f); bottomMargin = dp(32f) })
-
-        tvLabel = text(15f, Palette.MUTED).apply { gravity = Gravity.CENTER }
+        tvLabel = text(13f, Dawn.AMBER, bold = true).apply { letterSpacing = 0.12f; isAllCaps = true }
         col.addView(tvLabel)
-        tvTitle = text(40f, Palette.INK, bold = true).apply { gravity = Gravity.CENTER; setPadding(0, dp(6f), 0, dp(10f)); setLineSpacing(0f, 1.05f) }
+        tvTitle = text(40f, Dawn.INK, bold = true).apply { setPadding(0, dp(4f), 0, dp(8f)); setLineSpacing(0f, 1.05f) }
         col.addView(tvTitle)
 
-        tvDetails = text(18f, Palette.MUTED).apply { gravity = Gravity.CENTER; setLineSpacing(0f, 1.35f) }
+        tvDetails = text(18f, Dawn.MUTED).apply { setLineSpacing(0f, 1.35f) }
         detailsScroll = ScrollView(this).apply { addView(tvDetails); isVerticalScrollBarEnabled = false }
-        col.addView(detailsScroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        col.addView(detailsScroll, LinearLayout.LayoutParams(dp(560f).coerceAtMost(screenW), ViewGroup.LayoutParams.WRAP_CONTENT))
 
-        tvTimer = text(24f, Palette.SAGE).apply { gravity = Gravity.CENTER; setPadding(0, dp(24f), 0, dp(10f)) }
+        tvTimer = text(22f, Dawn.INK).apply { setPadding(0, dp(22f), 0, dp(10f)) }
         col.addView(tvTimer)
-        bar = BarView(this)
-        col.addView(bar, LinearLayout.LayoutParams(dp(280f), dp(6f)).apply { bottomMargin = dp(32f) })
+        bar = BarView(this).apply { track = Dawn.TRACK; fill = Dawn.AMBER }
+        col.addView(bar, LinearLayout.LayoutParams(dp(300f), dp(5f)).apply { bottomMargin = dp(26f) })
 
-        btnMain = button("Start", true)
+        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        btnMain = text(18f, Dawn.BUTTON_TEXT, bold = true).apply {
+            text = "Start"; gravity = Gravity.CENTER
+            minHeight = dp(54f); minWidth = dp(220f)
+            setPadding(dp(28f), dp(14f), dp(28f), dp(14f))
+            background = GradientDrawable().apply { setColor(Dawn.BUTTON); cornerRadius = 27 * density }
+        }
         btnMain.setOnClickListener { onMain() }
-        col.addView(btnMain, LinearLayout.LayoutParams(dp(280f), ViewGroup.LayoutParams.WRAP_CONTENT))
-
-        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER; setPadding(0, dp(12f), 0, 0) }
+        row.addView(btnMain, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { rightMargin = dp(8f) })
         btnUndo = quiet("Undo")
         btnUndo.setOnClickListener { PlanStore.undo(this); refresh() }
         row.addView(btnUndo)
@@ -282,24 +277,42 @@ class FocusService : Service() {
         row.addView(offBtn)
         col.addView(row)
 
+        // day squares on the right, in a soft dark panel, rows running left to right
+        gridBox = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(28f), dp(30f), dp(28f), dp(28f))
+            background = GradientDrawable().apply {
+                setColor(Dawn.PANEL); cornerRadius = 22 * density; setStroke(dp(1f), Dawn.PANEL_LINE)
+            }
+        }
+        grid = DayGridView(this, 20f, 5.6f).apply { dim = Dawn.SQUARE_AHEAD }
+        gridBox.addView(grid)
+        tvDays = text(22f, Dawn.INK, bold = true).apply { setPadding(0, dp(20f), 0, 0) }
+        gridBox.addView(tvDays)
+        tvDaysTo = text(15f, Dawn.MUTED).apply { setPadding(0, dp(4f), 0, 0) }
+        gridBox.addView(tvDaysTo)
+
         val wide = resources.configuration.screenWidthDp >= 800
         val body = LinearLayout(this).apply {
             orientation = if (wide) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
-            gravity = Gravity.CENTER
-            setPadding(dp(56f), 0, dp(24f), 0)
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(64f), dp(84f), dp(64f), dp(48f))
         }
-        body.addView(gridBox, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-            if (!wide) { topMargin = dp(72f) }
-        })
-        sideLine = View(this).apply { setBackgroundColor(Palette.LINE) }
-        if (wide) body.addView(sideLine, LinearLayout.LayoutParams(dp(1f), (screenH * 0.6f).toInt()).apply { leftMargin = dp(56f) })
-        val center = FrameLayout(this)
-        center.addView(col, FrameLayout.LayoutParams(dp(620f).coerceAtMost(screenW), ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER))
-        body.addView(center, if (wide) LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f)
+        body.addView(col, if (wide) LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
             else LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        body.addView(gridBox, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+            if (wide) leftMargin = dp(48f) else topMargin = dp(40f)
+        })
         val outer = ScrollView(this).apply { isFillViewport = true; isVerticalScrollBarEnabled = false }
         outer.addView(body, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-        full.addView(outer, 0, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        full.addView(outer, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+
+        // top corners, over everything
+        tvCount = text(15f, Dawn.MUTED).apply { setPadding(dp(64f), dp(36f), 0, 0) }
+        full.addView(tvCount, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.START))
+        val smallBtn = quiet("Make small").apply { setTextColor(Dawn.MUTED); setPadding(dp(16f), dp(26f), dp(40f), dp(10f)) }
+        smallBtn.setOnClickListener { setBig(false) }
+        full.addView(smallBtn, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.END))
 
         fp = WindowManager.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT,
@@ -315,29 +328,46 @@ class FocusService : Service() {
 
     @SuppressLint("ClickableViewAccessibility")
     private fun buildPill() {
-        pill = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(18f), dp(12f), dp(18f), dp(12f))
-            background = GradientDrawable().apply {
-                setColor(Palette.PANEL); cornerRadius = 22 * density; setStroke(dp(1f), Palette.SAGE_DIM)
+        pill = FrameLayout(this).apply {
+            background = GradientDrawable().apply { setColor(0xFF1A1B40.toInt()); cornerRadius = 26 * density }
+            outlineProvider = object : ViewOutlineProvider() {
+                override fun getOutline(v: View, o: Outline) { o.setRoundRect(0, 0, v.width, v.height, 26 * density) }
             }
+            clipToOutline = true
             elevation = 8 * density
         }
-        tvPillTitle = text(16f, Palette.INK, bold = true).apply {
-            maxWidth = dp(300f); maxLines = 1; ellipsize = TextUtils.TruncateAt.END
+        pill.addView(DawnView(this, 0.98f), FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(10f), dp(10f), dp(18f), dp(10f))
+        }
+        pill.addView(content, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+
+        pillClock = SegClockView(this, 30f, false)
+        content.addView(pillClock)
+        fun divider() = View(this).apply { setBackgroundColor(0x33FFFFFF) }
+        content.addView(divider(), LinearLayout.LayoutParams(dp(1f), dp(40f)).apply { leftMargin = dp(6f); rightMargin = dp(14f) })
+
+        tvPillTitle = text(16f, Dawn.INK, bold = true).apply {
+            maxWidth = dp(260f); maxLines = 1; ellipsize = TextUtils.TruncateAt.END
         }
         val words = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         words.addView(tvPillTitle)
-        tvPillSub = text(13f, Palette.SAGE).apply { maxWidth = dp(300f); maxLines = 1; ellipsize = TextUtils.TruncateAt.END }
+        tvPillSub = text(13f, Dawn.AMBER).apply { maxWidth = dp(260f); maxLines = 1; ellipsize = TextUtils.TruncateAt.END }
         words.addView(tvPillSub)
-        pillRight = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, 0, dp(16f), 0) }
-        pillGrid = DayGridView(this, 6f, 2f)
-        pillRight.addView(pillGrid)
-        tvPillDays = text(11f, Palette.MUTED).apply { setPadding(0, dp(4f), 0, 0) }
-        pillRight.addView(tvPillDays)
-        pill.addView(pillRight)
-        pill.addView(words)
+        content.addView(words)
+
+        // day squares on the right of the pill
+        pillRight = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        pillRight.addView(divider(), LinearLayout.LayoutParams(dp(1f), dp(40f)).apply { leftMargin = dp(16f); rightMargin = dp(14f) })
+        val gcol = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        pillGrid = DayGridView(this, 6f, 2f).apply { dim = Dawn.SQUARE_AHEAD }
+        gcol.addView(pillGrid)
+        tvPillDays = text(11f, Dawn.MUTED).apply { setPadding(0, dp(4f), 0, 0) }
+        gcol.addView(tvPillDays)
+        pillRight.addView(gcol)
+        content.addView(pillRight)
 
         pp = WindowManager.LayoutParams(
             ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
@@ -400,6 +430,18 @@ class FocusService : Service() {
 
     private fun clock(): String = DateFormat.getTimeFormat(this).format(Date())
 
+    /** The time for the alarm-clock digits, and AM/PM (empty on a 24-hour phone). */
+    private fun clockParts(): Pair<String, String> {
+        val cal = Calendar.getInstance()
+        val m = cal.get(Calendar.MINUTE).toString().padStart(2, '0')
+        return if (DateFormat.is24HourFormat(this)) {
+            "${cal.get(Calendar.HOUR_OF_DAY).toString().padStart(2, '0')}:$m" to ""
+        } else {
+            val h = cal.get(Calendar.HOUR).let { if (it == 0) 12 else it }
+            "$h:$m" to (if (cal.get(Calendar.AM_PM) == Calendar.AM) "AM" else "PM")
+        }
+    }
+
     private fun refresh() {
         val n = PlanStore.now(this)
         val now = System.currentTimeMillis()
@@ -419,14 +461,14 @@ class FocusService : Service() {
         when (n.kind) {
             PlanStore.Kind.EMPTY -> {
                 title = "Nothing planned for today"; details = "Open the plan and add a few tasks."; main = "Open plan"
-                pillTitle = "Nothing planned"; pillSub = clock()
+                pillTitle = "Nothing planned"; pillSub = "Tap to open"
             }
             PlanStore.Kind.READY -> {
                 label = if (n.doneCount == 0) "First up" else "Up next"
                 title = n.item!!.title; details = n.item.details
                 timer = PlanStore.mins(n.item.mins)
                 main = "Start"
-                pillTitle = "Next: ${n.item.title}"; pillSub = "Tap to start · ${clock()}"
+                pillTitle = "Next: ${n.item.title}"; pillSub = "Tap to start"
             }
             PlanStore.Kind.TASK -> {
                 label = "Now"
@@ -437,7 +479,7 @@ class FocusService : Service() {
                 } else timer = "${PlanStore.mmss(elapsed)} so far"
                 main = "Done"
                 pillTitle = n.item.title
-                pillSub = (if (planned > 0 && elapsed < planned) "${PlanStore.mmss(planned - elapsed)} left" else PlanStore.mmss(elapsed)) + " · " + clock()
+                pillSub = (if (planned > 0 && elapsed < planned) "${PlanStore.mmss(planned - elapsed)} left" else PlanStore.mmss(elapsed))
             }
             PlanStore.Kind.BREAK -> {
                 label = "Break"
@@ -448,13 +490,13 @@ class FocusService : Service() {
                 details = "Up next: ${n.next?.title ?: ""}"
                 main = "Start next task"
                 pillTitle = if (elapsed < planned) "Break · ${PlanStore.mmss(planned - elapsed)}" else "Break's over"
-                pillSub = "Next: ${n.next?.title ?: ""} · ${clock()}"
+                pillSub = "Next: ${n.next?.title ?: ""}"
             }
             PlanStore.Kind.END -> {
                 title = "That's everything for today"
                 details = "${n.doneCount} of ${n.taskCount} tasks done. Plan tomorrow when you're ready."
                 main = "Close"
-                pillTitle = "Day done"; pillSub = clock()
+                pillTitle = "Day done"; pillSub = "${n.doneCount} of ${n.taskCount} done"
             }
         }
         val g = PlanStore.grid(this)
@@ -462,21 +504,20 @@ class FocusService : Service() {
 
         if (bigShown) {
             tvCount.text = if (n.taskCount > 0 && n.kind != PlanStore.Kind.END) "Task ${n.taskNo} of ${n.taskCount}" else ""
-            tvClock.text = clock()
+            val (tm, ap) = clockParts(); clockView.setTime(tm, ap)
             tvDays.text = days?.substringBefore(" to ") ?: ""
             tvDaysTo.text = if (days != null && days.contains(" to ")) "to " + days.substringAfter(" to ") else ""
             gridBox.visibility = if (days == null || g == null) View.GONE else View.VISIBLE
-            sideLine.visibility = gridBox.visibility
             if (g != null) setGrid(grid, g, dayFrac)
             tvLabel.text = label
             tvLabel.visibility = if (label.isEmpty()) View.GONE else View.VISIBLE
             tvTitle.text = title
-            tvTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, if (n.kind == PlanStore.Kind.BREAK && elapsed < planned) 72f else 40f)
+            tvTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, if (n.kind == PlanStore.Kind.BREAK && elapsed < planned) 48f else 40f)
             tvDetails.text = details
             detailsScroll.visibility = if (details.isEmpty()) View.GONE else View.VISIBLE
             val lp = detailsScroll.layoutParams
             val maxH = (screenH * 0.28f).toInt()
-            tvDetails.measure(View.MeasureSpec.makeMeasureSpec(dp(616f).coerceAtMost(screenW), View.MeasureSpec.AT_MOST), View.MeasureSpec.UNSPECIFIED)
+            tvDetails.measure(View.MeasureSpec.makeMeasureSpec(dp(560f).coerceAtMost(screenW), View.MeasureSpec.AT_MOST), View.MeasureSpec.UNSPECIFIED)
             val want = if (tvDetails.measuredHeight > maxH) maxH else ViewGroup.LayoutParams.WRAP_CONTENT
             if (lp.height != want) { lp.height = want; detailsScroll.layoutParams = lp }
             tvTimer.text = timer
@@ -487,6 +528,7 @@ class FocusService : Service() {
             btnUndo.visibility = if (PlanStore.canUndo(this)) View.VISIBLE else View.GONE
         }
         if (smallShown) {
+            val (tm, ap) = clockParts(); pillClock.setTime(tm, ap)
             tvPillTitle.text = pillTitle
             tvPillSub.text = pillSub
             pillRight.visibility = if (days == null || g == null) View.GONE else View.VISIBLE
