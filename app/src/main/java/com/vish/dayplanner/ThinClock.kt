@@ -17,15 +17,16 @@ import java.util.Date
 import java.util.Locale
 
 /**
- * A clean clock: big thin digits in warm white with a soft amber glow, a small amber AM/PM,
- * the date in spaced capitals above, and a faint reflection under the line.
+ * The "fast" clock: heavy, slanted racing-style digits in amber with a glow, a small AM/PM,
+ * the date in spaced capitals above, and a faint reflection under the sunrise line.
  */
 class ThinClockView(
     c: Context,
     private val capDp: Float,          // height of the digits
     private val reflect: Boolean,
     private val showDate: Boolean,
-    font: String = "clock-extralight.otf"
+    font: String = "clock-fast.ttf",
+    dateFont: String = "clock-fast-date.ttf"
 ) : View(c) {
 
     private val d = c.resources.displayMetrics.density
@@ -36,21 +37,24 @@ class ThinClockView(
     val digitsBottom get() = top + cap
 
     private val face: Typeface = try { Typeface.createFromAsset(c.assets, font) }
-        catch (e: Exception) { Typeface.create("sans-serif-thin", Typeface.NORMAL) }
+        catch (e: Exception) { Typeface.create("sans-serif-black", Typeface.BOLD) }
+    private val dateFace: Typeface = try { Typeface.createFromAsset(c.assets, dateFont) }
+        catch (e: Exception) { Typeface.create("sans-serif-medium", Typeface.NORMAL) }
+    private val slant = 0.2f   // how far the digits lean forward
 
     private val digitPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        typeface = face; color = Dawn.INK; fontFeatureSettings = "tnum"
+        typeface = face; color = Dawn.AMBER; textSkewX = -slant
         textSize = 100f
         val r = Rect(); getTextBounds("8", 0, 1, r)
         textSize = 100f * capDp * d / r.height()
     }
     private val ampmPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL); color = Dawn.AMBER
-        textSize = (capDp * d * 0.2f).coerceAtLeast(11f * d)
+        typeface = face; color = Dawn.AMBER; textSkewX = -slant
+        textSize = (capDp * d * 0.24f).coerceAtLeast(10f * d)
     }
     private val datePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL); color = Dawn.MUTED
-        textSize = (capDp * d * 0.11f).coerceAtLeast(11f * d); letterSpacing = 0.32f
+        typeface = dateFace; color = Dawn.MUTED; textSkewX = -slant
+        textSize = (capDp * d * 0.12f).coerceAtLeast(11f * d); letterSpacing = 0.22f
     }
 
     private var text = ""
@@ -69,7 +73,7 @@ class ThinClockView(
     }
 
     private fun contentWidth(): Float {
-        var w = digitPaint.measureText(text)
+        var w = digitPaint.measureText(text) + cap * slant
         if (ampm.isNotEmpty()) w += cap * 0.08f + ampmPaint.measureText(ampm)
         if (date.isNotEmpty()) w = maxOf(w, datePaint.measureText(date) + cap * 0.04f)
         return w
@@ -96,13 +100,15 @@ class ThinClockView(
         val x = pad
         // soft amber glow behind the digits, then the sharp digits
         val glow = Paint(digitPaint).apply {
-            color = Dawn.AMBER; alpha = 120
-            maskFilter = BlurMaskFilter(cap * 0.06f, BlurMaskFilter.Blur.NORMAL)
+            color = Dawn.AMBER; alpha = 200
+            maskFilter = BlurMaskFilter(cap * 0.09f, BlurMaskFilter.Blur.NORMAL)
         }
+        c.drawText(text, x, base, glow)
+        glow.alpha = 255; glow.maskFilter = BlurMaskFilter(cap * 0.025f, BlurMaskFilter.Blur.NORMAL)
         c.drawText(text, x, base, glow)
         c.drawText(text, x, base, digitPaint)
         if (ampm.isNotEmpty()) {
-            val ax = x + digitPaint.measureText(text) + cap * 0.08f
+            val ax = x + digitPaint.measureText(text) + cap * (0.08f + slant)
             val ay = base - cap - ampmPaint.ascent() * 0.72f + cap * 0.04f
             c.drawText(ampm, ax, ay, ampmPaint)
         }

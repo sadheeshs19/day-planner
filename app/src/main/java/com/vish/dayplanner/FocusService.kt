@@ -240,7 +240,7 @@ class FocusService : Service() {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.START
         }
-        clockView = ThinClockView(this, 128f, reflect = true, showDate = true)
+        clockView = ThinClockView(this, 104f, reflect = true, showDate = true)
         col.addView(clockView, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
             leftMargin = -(clockView.pad.toInt() + dp(6f))
         })
@@ -355,7 +355,7 @@ class FocusService : Service() {
         }
         pill.addView(content, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
 
-        pillClock = ThinClockView(this, 28f, reflect = false, showDate = false, font = "clock-light.otf")
+        pillClock = ThinClockView(this, 24f, reflect = false, showDate = false)
         content.addView(pillClock)
         fun divider() = View(this).apply { setBackgroundColor(0x33FFFFFF) }
         content.addView(divider(), LinearLayout.LayoutParams(dp(1f), dp(40f)).apply { leftMargin = dp(6f); rightMargin = dp(14f) })
