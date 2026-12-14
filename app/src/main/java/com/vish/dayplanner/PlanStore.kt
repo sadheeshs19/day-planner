@@ -133,6 +133,32 @@ object PlanStore {
         }
     }
 
+    /**
+     * Adds tasks to the top of the daily routine, and to the top of [date]'s plan and any
+     * already-planned day after it (up to tomorrow). Skips a task whose title is already in the routine.
+     */
+    fun addRoutinesAtTop(c: Context, date: LocalDate, tasks: List<Item>) {
+        val have = routines(c)
+        val add = tasks.filter { t -> have.none { it.title == t.title && it.isBreak == t.isBreak } }
+            .map { Item(newId(), it.isBreak, it.title, it.details, it.mins) }
+        if (add.isEmpty()) return
+        var d = date
+        while (!d.isAfter(tomorrow())) {
+            val saved = prefs(c).getString("items_$d", null)
+            if (d == date || saved != null) {
+                val day = items(c, d)
+                val copies = add.filter { a -> day.none { it.routine == a.id } }
+                    .map { Item(newId(), it.isBreak, it.title, it.details, it.mins, it.id) }
+                day.addAll(0, copies)
+                saveItems(c, d, day)
+                prefs(c).edit().remove("sample_$d").apply()
+            }
+            d = d.plusDays(1)
+        }
+        have.addAll(0, add)
+        saveRoutines(c, have)
+    }
+
     fun isSample(c: Context, d: LocalDate) = prefs(c).getBoolean("sample_$d", false)
     fun clearSampleFlag(c: Context, d: LocalDate) { prefs(c).edit().remove("sample_$d").apply() }
 

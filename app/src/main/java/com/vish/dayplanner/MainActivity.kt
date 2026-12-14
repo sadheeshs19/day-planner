@@ -225,6 +225,12 @@ class MainActivity : Activity() {
         adds.addView(addBreak, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { leftMargin = dp(10) })
         right.addView(adds, gap(16))
 
+        val haveTitles = PlanStore.routines(this).map { it.title }.toSet()
+        val postureIn = Posture.exercises.filter { !it.needsStick }.all { it.title in haveTitles }
+        val posture = button(if (postureIn) "Morning posture routine · in your plan" else "Add morning posture routine · 10 min", "plain")
+        posture.setOnClickListener { postureDialog(date) }
+        right.addView(posture, gap(10))
+
         val extra = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.START }
         if (showTomorrow && items.isEmpty() && PlanStore.items(this, PlanStore.today()).isNotEmpty()) {
             val copy = small("Copy today's plan")
@@ -361,6 +367,47 @@ class MainActivity : Activity() {
             .setNegativeButton("Cancel", null)
         if (item != null) b.setNeutralButton("Delete") { _, _ -> delete(date, item) }
         b.show()
+    }
+
+    /** Shows the ready-made posture routine with how to do each exercise, and adds it to every morning. */
+    private fun postureDialog(date: LocalDate) {
+        val have = PlanStore.routines(this).map { it.title }.toSet()
+        val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(24), dp(4), dp(24), dp(8)) }
+        list.addView(tv(15f, Palette.MUTED).apply {
+            text = "About 10 minutes. Each exercise is its own step, so the overlay shows one at a time and you tap Done to go to the next."
+        })
+        Posture.exercises.forEachIndexed { i, e ->
+            val head = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+            head.addView(tv(17f, Palette.INK, true).apply { text = "${i + 1}   ${e.title}" },
+                LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            if (e.title in have) head.addView(tv(13f, Palette.SAGE).apply { text = "In your plan"; setPadding(dp(8), 0, dp(8), 0) })
+            head.addView(tv(14f, Palette.MUTED).apply { text = PlanStore.mins(e.mins) })
+            list.addView(head, gap(18))
+            if (e.needsStick) list.addView(tv(13f, Palette.SAGE).apply { text = Posture.STICK_NOTE }, gap(2))
+            list.addView(tv(15f, Palette.MUTED).apply { text = e.how; setLineSpacing(0f, 1.15f) }, gap(4))
+        }
+        val stick = CheckBox(this).apply {
+            text = "I have the posture stick (adds the 2 stick exercises)"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
+            isChecked = Posture.exercises.filter { it.needsStick }.all { it.title in have }
+        }
+        list.addView(stick, gap(18))
+        val scroll = ScrollView(this).apply { addView(list) }
+        AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
+            .setTitle("Morning posture routine")
+            .setView(scroll)
+            .setPositiveButton("Add to every morning") { _, _ ->
+                val pick = Posture.exercises.filter { !it.needsStick || stick.isChecked }
+                    .map { PlanStore.Item("", false, it.title, it.how, it.mins) }
+                val before = PlanStore.routines(this).size
+                PlanStore.addRoutinesAtTop(this, date, pick)
+                val added = PlanStore.routines(this).size - before
+                Toast.makeText(this, if (added > 0) "Added to the top of your plan, every day. Delete one from a day to skip it that day."
+                    else "These are already in your plan every day.", Toast.LENGTH_LONG).show()
+                render(); nudgeOverlay()
+            }
+            .setNegativeButton("Close", null)
+            .show()
     }
 
     private fun delete(date: LocalDate, item: PlanStore.Item) {
