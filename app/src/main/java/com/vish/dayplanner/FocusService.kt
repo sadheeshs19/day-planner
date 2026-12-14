@@ -130,9 +130,9 @@ class FocusService : Service() {
     private lateinit var full: FrameLayout
     private lateinit var fp: WindowManager.LayoutParams
     private lateinit var tvCount: TextView
-    private lateinit var clockView: SegClockView
+    private lateinit var clockView: ThinClockView
     private lateinit var dawn: DawnView
-    private lateinit var pillClock: SegClockView
+    private lateinit var pillClock: ThinClockView
     private lateinit var tvDays: TextView
     private lateinit var tvDaysTo: TextView
     private lateinit var grid: DayGridView
@@ -240,9 +240,9 @@ class FocusService : Service() {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.START
         }
-        clockView = SegClockView(this, 120f, true)
+        clockView = ThinClockView(this, 128f, reflect = true, showDate = true)
         col.addView(clockView, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-            leftMargin = -dp(24f); bottomMargin = -dp(16f)
+            leftMargin = -(clockView.pad.toInt() + dp(6f))
         })
 
         tvLabel = text(13f, Dawn.AMBER, bold = true).apply { setPadding(0, dp(6f), 0, 0) }
@@ -355,7 +355,7 @@ class FocusService : Service() {
         }
         pill.addView(content, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
 
-        pillClock = SegClockView(this, 30f, false)
+        pillClock = ThinClockView(this, 28f, reflect = false, showDate = false, font = "clock-light.otf")
         content.addView(pillClock)
         fun divider() = View(this).apply { setBackgroundColor(0x33FFFFFF) }
         content.addView(divider(), LinearLayout.LayoutParams(dp(1f), dp(40f)).apply { leftMargin = dp(6f); rightMargin = dp(14f) })
