@@ -42,6 +42,7 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         PlanStore.seedIfNew(this)
+        Alarm.schedule(this)
         window.statusBarColor = Palette.BG
         window.navigationBarColor = Palette.BG
         // In the evening, open on tomorrow's plan.
@@ -144,6 +145,40 @@ class MainActivity : Activity() {
             val remove = small("Remove date").apply { gravity = Gravity.START or Gravity.CENTER_VERTICAL; setPadding(dp(4), dp(8), dp(8), dp(8)) }
             remove.setOnClickListener { PlanStore.setTarget(this, null); render(); nudgeOverlay() }
             left.addView(remove)
+        }
+
+        // morning alarm
+        val alarm = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(20), dp(16), dp(16), dp(16))
+            background = bg(Palette.PANEL, Palette.LINE, 16)
+        }
+        val aw = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        aw.addView(tv(14f, Palette.MUTED).apply { text = "Morning alarm" })
+        val on = Alarm.isOn(this)
+        aw.addView(tv(22f, Palette.INK, true).apply { text = if (on) Alarm.timeText(this@MainActivity) else "Off" })
+        aw.addView(tv(14f, Palette.SAGE).apply {
+            text = if (on) "Rings every day and opens your plan" else "Set a time and it rings and opens your plan each morning."
+        })
+        alarm.addView(aw, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        val setTime = button(if (on) "Change" else "Set time", "plain")
+        setTime.setOnClickListener { pickAlarmTime() }
+        alarm.addView(setTime)
+        left.addView(alarm, gap(12))
+        if (on) {
+            val offA = small("Turn off alarm").apply { gravity = Gravity.START or Gravity.CENTER_VERTICAL; setPadding(dp(4), dp(8), dp(8), dp(8)) }
+            offA.setOnClickListener { Alarm.set(this, false); render() }
+            left.addView(offA)
+            val blocked = Build.VERSION.SDK_INT >= 34 && !getSystemService(android.app.NotificationManager::class.java).canUseFullScreenIntent()
+            if (blocked) {
+                val fix = small("Allow the alarm to open full screen").apply {
+                    setTextColor(Palette.SAGE); gravity = Gravity.START or Gravity.CENTER_VERTICAL; setPadding(dp(4), dp(8), dp(8), dp(8))
+                }
+                fix.setOnClickListener {
+                    startActivity(Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, Uri.parse("package:$packageName")))
+                }
+                left.addView(fix)
+            }
         }
 
         // show / hide overlay
@@ -418,6 +453,18 @@ class MainActivity : Activity() {
             "Removed from this day only. To stop it every day, edit it and untick Repeat every day.", Toast.LENGTH_LONG).show()
     }
 
+    private fun pickAlarmTime() {
+        android.app.TimePickerDialog(this, android.R.style.Theme_Material_Dialog_Alert, { _, h, m ->
+            Alarm.set(this, true, h, m)
+            if (Build.VERSION.SDK_INT >= 33 &&
+                checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 2)
+            }
+            Toast.makeText(this, "Alarm set for ${Alarm.timeText(this)} every morning", Toast.LENGTH_SHORT).show()
+            render()
+        }, Alarm.hour(this), Alarm.minute(this), android.text.format.DateFormat.is24HourFormat(this)).show()
+    }
+
     private fun pickDate() {
         val start = PlanStore.target(this) ?: PlanStore.today().plusDays(30)
         DatePickerDialog(this, android.R.style.Theme_Material_Dialog_Alert, { _, y, m, day ->
@@ -446,7 +493,7 @@ class MainActivity : Activity() {
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        startOverlay()   // works even if notifications were declined
+        if (requestCode == 1) startOverlay()   // works even if notifications were declined
     }
 
     private fun startOverlay() {
