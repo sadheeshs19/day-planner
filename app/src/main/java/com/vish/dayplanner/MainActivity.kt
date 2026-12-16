@@ -43,6 +43,7 @@ class MainActivity : Activity() {
         super.onCreate(savedInstanceState)
         PlanStore.seedIfNew(this)
         Alarm.schedule(this)
+        Meals.scheduleAll(this)
         window.statusBarColor = Palette.BG
         window.navigationBarColor = Palette.BG
         // In the evening, open on tomorrow's plan.
@@ -169,16 +170,39 @@ class MainActivity : Activity() {
             val offA = small("Turn off alarm").apply { gravity = Gravity.START or Gravity.CENTER_VERTICAL; setPadding(dp(4), dp(8), dp(8), dp(8)) }
             offA.setOnClickListener { Alarm.set(this, false); render() }
             left.addView(offA)
-            val blocked = Build.VERSION.SDK_INT >= 34 && !getSystemService(android.app.NotificationManager::class.java).canUseFullScreenIntent()
-            if (blocked) {
-                val fix = small("Allow the alarm to open full screen").apply {
-                    setTextColor(Palette.SAGE); gravity = Gravity.START or Gravity.CENTER_VERTICAL; setPadding(dp(4), dp(8), dp(8), dp(8))
-                }
-                fix.setOnClickListener {
-                    startActivity(Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, Uri.parse("package:$packageName")))
-                }
-                left.addView(fix)
+        }
+
+        // meal times
+        val meals = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(14), dp(16), dp(8))
+            background = bg(Palette.PANEL, Palette.LINE, 16)
+        }
+        meals.addView(tv(14f, Palette.MUTED).apply { text = "Meal times" })
+        meals.addView(tv(14f, Palette.SAGE).apply { text = "Rings every day to remind you to eat" }, gap(2))
+        Meals.ALL.forEachIndexed { i, meal ->
+            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+            row.addView(tv(16f, Palette.MUTED).apply { text = meal.name }, LinearLayout.LayoutParams(dp(110), ViewGroup.LayoutParams.WRAP_CONTENT))
+            val mOn = Meals.isOn(this, i)
+            row.addView(tv(20f, if (mOn) Palette.INK else Palette.MUTED, true).apply {
+                text = if (mOn) Meals.timeText(this@MainActivity, i) else "Off"
+            }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            val ch = small(if (mOn) "Change" else "Set time").apply { setTextColor(Palette.INK) }
+            ch.setOnClickListener { pickMealTime(i) }
+            row.addView(ch)
+            meals.addView(row, gap(if (i == 0) 6 else 0))
+        }
+        left.addView(meals, gap(12))
+        val anyOn = Alarm.isOn(this) || Meals.ALL.indices.any { Meals.isOn(this, it) }
+        val blocked = Build.VERSION.SDK_INT >= 34 && !getSystemService(android.app.NotificationManager::class.java).canUseFullScreenIntent()
+        if (anyOn && blocked) {
+            val fix = small("Allow alarms to open full screen").apply {
+                setTextColor(Palette.SAGE); gravity = Gravity.START or Gravity.CENTER_VERTICAL; setPadding(dp(4), dp(8), dp(8), dp(8))
             }
+            fix.setOnClickListener {
+                startActivity(Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, Uri.parse("package:$packageName")))
+            }
+            left.addView(fix)
         }
 
         // show / hide overlay
@@ -463,6 +487,23 @@ class MainActivity : Activity() {
             Toast.makeText(this, "Alarm set for ${Alarm.timeText(this)} every morning", Toast.LENGTH_SHORT).show()
             render()
         }, Alarm.hour(this), Alarm.minute(this), android.text.format.DateFormat.is24HourFormat(this)).show()
+    }
+
+    private fun pickMealTime(i: Int) {
+        val name = Meals.ALL[i].name
+        val dlg = android.app.TimePickerDialog(this, android.R.style.Theme_Material_Dialog_Alert, { _, h, m ->
+            Meals.set(this, i, true, h, m)
+            if (Build.VERSION.SDK_INT >= 33 &&
+                checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 2)
+            }
+            Toast.makeText(this, "$name set for ${Meals.timeText(this, i)} every day", Toast.LENGTH_SHORT).show()
+            render()
+        }, Meals.hour(this, i), Meals.minute(this, i), android.text.format.DateFormat.is24HourFormat(this))
+        if (Meals.isOn(this, i)) dlg.setButton(android.content.DialogInterface.BUTTON_NEUTRAL, "Turn off") { _, _ ->
+            Meals.set(this, i, false); render()
+        }
+        dlg.show()
     }
 
     private fun pickDate() {

@@ -87,7 +87,14 @@ object Alarm {
     }
 
     /** Opens the alarm screen: straight away when Android allows it, and through a full-screen notification too. */
+    /** If the task overlay covers the screen, shrink it to the pill so the alarm screen can be seen and tapped. */
+    fun makeOverlaySmall(c: Context) {
+        if (!FocusService.isRunning) return
+        try { c.startService(Intent(c, FocusService::class.java).putExtra(FocusService.EXTRA_SMALL, true)) } catch (e: Exception) { }
+    }
+
     fun ring(c: Context) {
+        makeOverlaySmall(c)
         val nm = c.getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(NotificationChannel(CHANNEL, "Morning alarm", NotificationManager.IMPORTANCE_HIGH).apply {
             setSound(null, null); enableVibration(false); setBypassDnd(true)
@@ -113,7 +120,11 @@ class AlarmReceiver : BroadcastReceiver() {
     override fun onReceive(c: Context, i: Intent) {
         when (i.action) {
             Alarm.ACTION_RING -> { Alarm.schedule(c); Alarm.ring(c) }   // set tomorrow's, then ring
-            else -> Alarm.schedule(c)                                     // after a restart or an update
+            Meals.ACTION_RING -> {
+                val i = Meals.index(i.getStringExtra(Meals.EXTRA_MEAL))
+                Meals.schedule(c, i); Meals.ring(c, i)
+            }
+            else -> { Alarm.schedule(c); Meals.scheduleAll(c) }          // after a restart or an update
         }
     }
 }
